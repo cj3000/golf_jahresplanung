@@ -1,22 +1,1119 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="de">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Golf Test</title>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Golf-Jugendtraining – Jahresplanung & Trainingsblätter (HCP 15–35)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
   <style>
-    body { font-family: system-ui, sans-serif; margin: 3rem; background: #f4f6f5; color: #16201a; }
-    .box { max-width: 640px; padding: 2rem; background: #fff; border-radius: 12px; border: 1px solid #d6dfd9; }
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+
+    /* Schmale, dezente Scrollbar für das Jahres-Kanban */
+    .kanban-scroll::-webkit-scrollbar {
+      height: 10px;
+    }
+    .kanban-scroll::-webkit-scrollbar-track {
+      background: #e2e8f0;
+      border-radius: 9999px;
+    }
+    .kanban-scroll::-webkit-scrollbar-thumb {
+      background: #94a3b8;
+      border-radius: 9999px;
+    }
+    .kanban-scroll::-webkit-scrollbar-thumb:hover {
+      background: #64748b;
+    }
+
+    /* Druck-Styles: Exakt DIN-A4 Querformat ohne App-Chrome */
+    @media print {
+      @page {
+        size: A4 landscape;
+        margin: 10mm;
+      }
+
+      body {
+        background: #ffffff !important;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+      }
+
+      .no-print {
+        display: none !important;
+      }
+
+      #viewSheet {
+        display: block !important;
+        padding: 0 !important;
+        margin: 0 !important;
+      }
+
+      #printSheetCard {
+        border: 2px solid #0f172a !important;
+        box-shadow: none !important;
+        max-width: 100% !important;
+        width: 100% !important;
+        margin: 0 !important;
+        page-break-inside: avoid;
+      }
+    }
   </style>
 </head>
-<body>
-  <div class="box">
-    <h1>Easypanel + Nginx läuft</h1>
-    <p>Wenn diese Seite unter deiner Domain erscheint, stimmen Docker-Build, Port 80 und Proxy.</p>
-    <p id="ts"></p>
+<body class="bg-slate-100 text-slate-900 min-h-screen flex flex-col">
+
+  <!-- HEADER -->
+  <header class="no-print bg-slate-900 text-white shadow-lg sticky top-0 z-30">
+    <div class="max-w-[1600px] mx-auto px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-4">
+      <!-- Brand -->
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-teal-600 flex items-center justify-center text-xl shadow-inner">
+          ⛳
+        </div>
+        <div>
+          <h1 class="text-base sm:text-lg font-bold tracking-tight leading-tight">Golf-Jugendtraining – Jahresplanung</h1>
+          <p class="text-xs text-slate-300">Alter 10–16 Jahre • HCP 15–35 • 52 Wochen • 90-Minuten-Einheiten</p>
+        </div>
+      </div>
+
+      <!-- Ansichtsumschalter (Kalender-Stil) -->
+      <div class="inline-flex bg-slate-800 p-1 rounded-xl border border-slate-700" role="tablist" aria-label="Ansichten">
+        <button id="navTable" onclick="switchView('table')" class="px-3 sm:px-4 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all bg-white text-slate-900 shadow">
+          📋 Tabelle
+        </button>
+        <button id="navKanban" onclick="switchView('kanban')" class="px-3 sm:px-4 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all text-slate-300 hover:text-white">
+          🗓️ Jahres-Kanban
+        </button>
+        <button id="navSheet" onclick="switchView('sheet')" class="px-3 sm:px-4 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all text-slate-300 hover:text-white">
+          📄 Querformat-Blatt
+        </button>
+      </div>
+
+      <!-- API / Status -->
+      <div class="flex items-center gap-2.5">
+        <span class="hidden md:inline-flex items-center gap-1.5 text-xs bg-slate-800 border border-slate-700 px-2.5 py-1.5 rounded-full text-slate-200">
+          <span id="statusDot" class="w-2 h-2 rounded-full bg-amber-400"></span>
+          <span id="statusText">Demo-Daten (lokal)</span>
+        </span>
+        <button onclick="openApiModal()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold bg-slate-800 hover:bg-slate-700 border border-slate-600 transition">
+          🔗 n8n / NocoDB API
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- FILTERLEISTE (sichtbar in Tabelle & Kanban) -->
+  <section id="filterSection" class="no-print max-w-[1600px] w-full mx-auto px-4 sm:px-6 pt-5">
+    <div class="bg-white border border-slate-200 rounded-2xl p-3.5 sm:p-4 shadow-sm flex flex-wrap items-center gap-3">
+      <div class="relative flex-1 min-w-[220px]">
+        <span class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm">🔍</span>
+        <input
+          id="searchInput"
+          type="text"
+          oninput="renderAll()"
+          placeholder="Suche nach Woche, Monat, Schwerpunkt, Station (z. B. Gate-Drill, Bunker)..."
+          class="w-full pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500"
+        />
+      </div>
+
+      <select id="phaseFilter" onchange="renderAll()" class="px-3 py-2 text-sm border border-slate-300 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-teal-500">
+        <option value="ALL">Alle 4 Saisonphasen</option>
+        <option value="1">Phase 1: Basis & Bewegung (Jan–Mär)</option>
+        <option value="2">Phase 2: Aufbau & Transfer (Apr–Mai)</option>
+        <option value="3">Phase 3: Wettkampf & Platz (Jun–Aug)</option>
+        <option value="4">Phase 4: Konsolidierung & Reset (Sep–Dez)</option>
+      </select>
+
+      <select id="locationFilter" onchange="renderAll()" class="px-3 py-2 text-sm border border-slate-300 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-teal-500">
+        <option value="ALL">Alle Typen (Indoor / Outdoor / Puffer)</option>
+        <option value="Indoor">Indoor / Halle / Matte</option>
+        <option value="Outdoor">Outdoor / Range / Platz</option>
+        <option value="Puffer">Puffer / Ferien / Pause</option>
+      </select>
+
+      <label class="inline-flex items-center gap-2 text-xs sm:text-sm font-medium text-slate-700 cursor-pointer select-none px-2">
+        <input id="onlyDetailedFilter" type="checkbox" onchange="renderAll()" class="rounded border-slate-300 text-teal-600 focus:ring-teal-500" />
+        Nur ausgearbeitete (★)
+      </label>
+
+      <span id="rowCount" class="ml-auto text-xs font-semibold text-slate-500 bg-slate-100 px-3 py-1.5 rounded-full">
+        52 Wochen
+      </span>
+    </div>
+  </section>
+
+  <!-- MAIN CONTENT -->
+  <main class="flex-1 max-w-[1600px] w-full mx-auto px-4 sm:px-6 py-5">
+
+    <!-- ANSICHT 1: TABELLE (52 WOCHEN) -->
+    <section id="viewTable" class="no-print">
+      <div class="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse min-w-[960px]">
+            <thead>
+              <tr class="bg-slate-900 text-slate-100 text-xs uppercase tracking-wider">
+                <th class="py-3.5 px-4 font-semibold">Phase</th>
+                <th class="py-3.5 px-4 font-semibold">Zeitraum / Ort</th>
+                <th class="py-3.5 px-4 font-semibold">Monat</th>
+                <th class="py-3.5 px-4 font-semibold">Woche</th>
+                <th class="py-3.5 px-4 font-semibold">Schwerpunkt (90 Min)</th>
+                <th class="py-3.5 px-4 font-semibold">Kurzes Praxis-Format / Station</th>
+                <th class="py-3.5 px-4 font-semibold">Status</th>
+              </tr>
+            </thead>
+            <tbody id="planTableBody" class="divide-y divide-slate-200 text-sm">
+              <!-- Dynamisch befüllt -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ANSICHT 2: JAHRES-KANBAN (12 MONATE × WOCHEN) -->
+    <section id="viewKanban" class="no-print hidden">
+      <!-- Legende -->
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <div class="flex flex-wrap items-center gap-2 text-xs font-semibold">
+          <span class="px-2.5 py-1 rounded-full bg-blue-100 text-blue-800 border border-blue-200">Phase 1: Basis (Jan–Mär)</span>
+          <span class="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">Phase 2: Aufbau (Apr–Mai)</span>
+          <span class="px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 border border-amber-200">Phase 3: Wettkampf (Jun–Aug)</span>
+          <span class="px-2.5 py-1 rounded-full bg-violet-100 text-violet-800 border border-violet-200">Phase 4: Reset (Sep–Dez)</span>
+          <span class="px-2.5 py-1 rounded-full bg-teal-100 text-teal-800 border border-teal-200">★ Ausgearbeitet</span>
+        </div>
+        <div class="text-xs text-slate-500">
+          Tipp: Horizontal scrollen für alle 12 Monate • Klick auf eine Karte öffnet das 90-Min-Modal
+        </div>
+      </div>
+
+      <!-- 12-Monate-Spalten-Grid -->
+      <div id="kanbanBoard" class="kanban-scroll flex gap-4 overflow-x-auto pb-5 items-start">
+        <!-- Dynamisch befüllt -->
+      </div>
+    </section>
+
+    <!-- ANSICHT 3: EIGENSTÄNDIGES QUERFORMAT-BLATT (A4 LANDSCAPE) -->
+    <section id="viewSheet" class="hidden">
+      <!-- Steuerleiste (nicht gedruckt) -->
+      <div class="no-print bg-white border border-slate-200 rounded-2xl p-4 mb-5 shadow-sm flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3 flex-wrap">
+          <label for="sheetWeekSelect" class="text-sm font-semibold text-slate-700">Einheit auswählen:</label>
+          <select id="sheetWeekSelect" onchange="renderSheet(this.value)" class="px-3 py-2 text-sm border border-slate-300 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-teal-500 min-w-[260px]">
+            <!-- Dynamisch befüllt -->
+          </select>
+        </div>
+        <div class="flex items-center gap-2">
+          <button onclick="openSessionModal(currentSheetWeek)" class="px-4 py-2 rounded-xl text-sm font-semibold bg-slate-100 hover:bg-slate-200 text-slate-800 transition">
+            📋 90-Min-Plan öffnen
+          </button>
+          <button onclick="window.print()" class="px-4 py-2 rounded-xl text-sm font-semibold bg-pink-600 hover:bg-pink-700 text-white shadow transition">
+            🖨️ Als A4-Querformat drucken
+          </button>
+        </div>
+      </div>
+
+      <!-- Druckbares Blatt -->
+      <div id="printSheetCard" class="bg-white border-2 border-slate-900 rounded-xl shadow-lg overflow-hidden max-w-[1120px] mx-auto">
+        <!-- Oberes Banner -->
+        <div class="bg-pink-600 text-white px-6 py-3 flex items-center justify-between border-b-2 border-slate-900">
+          <div class="flex items-baseline gap-2.5">
+            <span class="italic text-pink-100 text-sm font-medium">Performance</span>
+            <h2 id="sheetCategory" class="text-lg sm:text-xl font-extrabold tracking-wide uppercase">BLOCK A: TRAINING</h2>
+          </div>
+          <div id="sheetKwBadge" class="bg-slate-900 text-white font-bold text-sm px-4 py-1 rounded-full">
+            W2 • 16.01.2027
+          </div>
+        </div>
+
+        <!-- Zweispaltiger Querformat-Inhalt -->
+        <div class="p-6 grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
+          <!-- Links: Aufgabe, Eintrage-Tabelle, Material -->
+          <div class="md:col-span-7 space-y-4">
+            <div>
+              <h3 id="sheetTitle" class="text-xl sm:text-2xl font-extrabold text-slate-900 leading-tight">Schwerpunkt</h3>
+              <p id="sheetDesc" class="mt-2 text-sm text-slate-700 leading-relaxed">Beschreibung</p>
+            </div>
+
+            <!-- Eintrage-Tabelle -->
+            <div class="overflow-x-auto">
+              <table class="w-full border-collapse text-xs sm:text-sm border-2 border-slate-900">
+                <thead>
+                  <tr class="bg-pink-50">
+                    <th class="border border-slate-900 px-3 py-2 text-left font-bold bg-slate-100 w-28">Station</th>
+                    <th class="border border-slate-900 px-3 py-2 text-center font-bold">Station 1</th>
+                    <th class="border border-slate-900 px-3 py-2 text-center font-bold">Station 2</th>
+                    <th class="border border-slate-900 px-3 py-2 text-center font-bold">Fokus / Bonus</th>
+                    <th class="border border-slate-900 px-3 py-2 text-center font-bold">Gesamt</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td class="border border-slate-900 px-3 py-2 font-bold bg-slate-100">Prognose / Ziel</td>
+                    <td id="sheetTarget1" class="border border-slate-900 px-3 py-2 text-center font-medium text-slate-700">–</td>
+                    <td id="sheetTarget2" class="border border-slate-900 px-3 py-2 text-center font-medium text-slate-700">–</td>
+                    <td class="border border-slate-900 px-3 py-2 text-center text-slate-600">Routine stabil</td>
+                    <td class="border border-slate-900 px-3 py-2 text-center">–</td>
+                  </tr>
+                  <tr>
+                    <td class="border border-slate-900 px-3 py-3 font-bold bg-slate-100">Datum</td>
+                    <td class="border border-slate-900 px-3 py-3">&nbsp;</td>
+                    <td class="border border-slate-900 px-3 py-3">&nbsp;</td>
+                    <td class="border border-slate-900 px-3 py-3">&nbsp;</td>
+                    <td class="border border-slate-900 px-3 py-3">&nbsp;</td>
+                  </tr>
+                  <tr>
+                    <td class="border border-slate-900 px-3 py-3 font-bold bg-slate-100">Versuche</td>
+                    <td class="border border-slate-900 px-3 py-3">&nbsp;</td>
+                    <td class="border border-slate-900 px-3 py-3">&nbsp;</td>
+                    <td class="border border-slate-900 px-3 py-3">&nbsp;</td>
+                    <td class="border border-slate-900 px-3 py-3">&nbsp;</td>
+                  </tr>
+                  <tr>
+                    <td class="border border-slate-900 px-3 py-3 font-bold bg-slate-100">Ergebnis</td>
+                    <td class="border border-slate-900 px-3 py-3">&nbsp;</td>
+                    <td class="border border-slate-900 px-3 py-3">&nbsp;</td>
+                    <td class="border border-slate-900 px-3 py-3">&nbsp;</td>
+                    <td class="border border-slate-900 px-3 py-3">&nbsp;</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <!-- Material & Notiz -->
+            <div class="border-2 border-slate-900 rounded-lg bg-slate-50 p-3.5 text-sm">
+              <div class="font-bold text-slate-900 mb-1">Material:</div>
+              <div id="sheetMaterial" class="text-slate-700">–</div>
+              <div class="mt-2 pt-2 border-t border-slate-300 text-xs text-slate-500">
+                <strong>Notiz / Bestes Gefühl heute:</strong> ______________________________________________________
+              </div>
+            </div>
+          </div>
+
+          <!-- Rechts: Große SVG-Aufbauskizze -->
+          <div class="md:col-span-5">
+            <div class="border-2 border-slate-900 rounded-xl bg-slate-50 p-3">
+              <div class="text-xs font-extrabold uppercase tracking-wider text-slate-600 text-center mb-2">
+                Aufbau-Skizze der Station(en)
+              </div>
+              <div id="sheetSvgContainer" class="bg-white rounded-lg border border-slate-200 p-2"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Footer -->
+        <div class="bg-slate-900 text-white px-6 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold">
+          <span id="sheetFooterLeft">Golf-Jugendtraining (Alter 10–16 | HCP 15–35)</span>
+          <span class="tracking-wide text-slate-300">get ready for golf • DIN-A4 Querformat-Trainingsblatt</span>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- INTERAKTIVES 90-MINUTEN-MODAL -->
+  <div id="sessionModal" class="no-print fixed inset-0 bg-slate-900/65 backdrop-blur-sm hidden items-center justify-center p-4 z-50" onclick="handleBackdropClick(event, 'sessionModal')">
+    <div class="bg-white w-full max-w-5xl max-h-[92vh] rounded-2xl shadow-2xl flex flex-col overflow-hidden" role="dialog" aria-modal="true">
+      <!-- Modal Header -->
+      <div class="bg-slate-900 text-white px-6 py-4 flex items-start justify-between gap-4">
+        <div>
+          <div class="flex flex-wrap items-center gap-2 mb-1">
+            <span id="modalPhaseBadge" class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-blue-500/20 text-blue-200 border border-blue-400/30">Phase</span>
+            <span id="modalLocBadge" class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-teal-500/20 text-teal-200 border border-teal-400/30">Indoor</span>
+          </div>
+          <h2 id="modalTitle" class="text-lg sm:text-xl font-bold leading-snug">Woche</h2>
+          <p id="modalSubtitle" class="text-xs sm:text-sm text-slate-300 mt-0.5">Ziel</p>
+        </div>
+        <button onclick="closeModal('sessionModal')" class="w-9 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 text-white flex items-center justify-center text-lg shrink-0">
+          ✕
+        </button>
+      </div>
+
+      <!-- Modal Body -->
+      <div class="p-5 sm:p-6 overflow-y-auto flex-1 space-y-5">
+        <!-- Materialleiste -->
+        <div class="bg-slate-100 border border-slate-300 rounded-xl px-4 py-2.5 text-sm font-medium text-slate-800 flex flex-wrap items-center gap-2">
+          <span class="font-bold text-slate-900">🎒 Material:</span>
+          <span id="modalMaterial">–</span>
+        </div>
+
+        <!-- 5-Blöcke-Tabelle -->
+        <div class="overflow-x-auto border border-slate-300 rounded-xl">
+          <table class="w-full border-collapse text-sm">
+            <thead>
+              <tr class="bg-slate-200 text-slate-800 text-xs uppercase tracking-wider">
+                <th class="py-2.5 px-3 text-left border-b border-slate-300 w-24">Zeit</th>
+                <th class="py-2.5 px-3 text-left border-b border-slate-300 w-40">Block</th>
+                <th class="py-2.5 px-3 text-left border-b border-slate-300">Inhalt & Stationen</th>
+                <th class="py-2.5 px-3 text-left border-b border-slate-300 w-60">Differenzierung (HCP 26–35 vs. 15–25)</th>
+              </tr>
+            </thead>
+            <tbody id="sessionTableBody" class="divide-y divide-slate-200 bg-white">
+              <!-- Dynamisch befüllt -->
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Aufbauskizze Block A -->
+        <div class="bg-slate-50 border border-slate-200 rounded-xl p-4">
+          <div class="flex items-center justify-between mb-2">
+            <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-600">Aufbau-Skizze für Block A (Stationen)</h3>
+            <span class="text-xs text-slate-500">Automatisch passend zur Einheit</span>
+          </div>
+          <div id="modalSvgContainer" class="bg-white border border-slate-200 rounded-xl p-3 max-w-2xl mx-auto"></div>
+        </div>
+      </div>
+
+      <!-- Modal Footer -->
+      <div class="bg-slate-50 border-t border-slate-200 px-6 py-3.5 flex flex-wrap items-center justify-end gap-3">
+        <button onclick="closeModal('sessionModal')" class="px-4 py-2 rounded-xl text-sm font-semibold border border-slate-300 bg-white hover:bg-slate-100 text-slate-700">
+          Schließen
+        </button>
+        <button onclick="openSheetFromModal()" class="px-4 py-2 rounded-xl text-sm font-semibold bg-pink-600 hover:bg-pink-700 text-white shadow transition">
+          📄 Im Querformat-Blatt öffnen / Drucken
+        </button>
+      </div>
+    </div>
   </div>
+
+  <!-- n8n / NocoDB API MODAL -->
+  <div id="apiModal" class="no-print fixed inset-0 bg-slate-900/65 backdrop-blur-sm hidden items-center justify-center p-4 z-50" onclick="handleBackdropClick(event, 'apiModal')">
+    <div class="bg-white w-full max-w-lg rounded-2xl shadow-2xl overflow-hidden" role="dialog" aria-modal="true">
+      <div class="bg-slate-900 text-white px-6 py-4 flex items-start justify-between">
+        <div>
+          <h2 class="text-lg font-bold">n8n / NocoDB API verbinden</h2>
+          <p class="text-xs text-slate-300 mt-0.5">Live-Abruf deiner Wochenplanung via GET-Webhook</p>
+        </div>
+        <button onclick="closeModal('apiModal')" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-white flex items-center justify-center">✕</button>
+      </div>
+      <div class="p-6 space-y-4">
+        <div>
+          <label for="webhookUrlInput" class="block text-sm font-bold text-slate-800 mb-1.5">n8n Webhook-URL (GET)</label>
+          <input id="webhookUrlInput" type="url" placeholder="https://dein-n8n.de/webhook/golf-jahresplanung" class="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-teal-500" />
+          <p class="text-xs text-slate-500 mt-2 leading-relaxed">
+            Erwartetes JSON: Array aus Objekten mit Feldern wie <code>week</code>, <code>phaseNum</code>, <code>month</code>, <code>locType</code>, <code>focus</code>, <code>format</code>, <code>date</code>. Schlägt der Abruf fehl, bleiben die eingebauten 52 Demo-Wochen aktiv.
+          </p>
+        </div>
+        <div class="flex flex-wrap justify-end gap-2.5 pt-2">
+          <button onclick="resetToDemoData()" class="px-4 py-2 rounded-xl text-sm font-semibold border border-slate-300 bg-white hover:bg-slate-100 text-slate-700">
+            Demo-Daten nutzen
+          </button>
+          <button onclick="saveAndFetchWebhook()" class="px-4 py-2 rounded-xl text-sm font-semibold bg-teal-600 hover:bg-teal-700 text-white shadow">
+            Speichern & Live laden
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="no-print fixed bottom-5 right-5 bg-slate-900 text-white text-sm font-medium px-4 py-2.5 rounded-xl shadow-xl hidden z-50"></div>
+
   <script>
-    document.getElementById('ts').textContent = 'Geladen: ' + new Date().toISOString();
+    const MONTHS = [
+      "Januar", "Februar", "März", "April", "Mai", "Juni",
+      "Juli", "August", "September", "Oktober", "November", "Dezember"
+    ];
+
+    const PHASES = {
+      1: {
+        name: "Phase 1: Basis & Bewegung",
+        short: "Phase 1: Basis",
+        period: "Jan – Mär (Indoor / Halle / Matte)",
+        badge: "bg-blue-100 text-blue-800 border-blue-200",
+        cardBorder: "border-l-blue-500",
+        headerBg: "bg-blue-50 border-blue-200 text-blue-900"
+      },
+      2: {
+        name: "Phase 2: Aufbau & Transfer",
+        short: "Phase 2: Aufbau",
+        period: "Apr – Mai (Range + Kurzspiel)",
+        badge: "bg-emerald-100 text-emerald-800 border-emerald-200",
+        cardBorder: "border-l-emerald-500",
+        headerBg: "bg-emerald-50 border-emerald-200 text-emerald-900"
+      },
+      3: {
+        name: "Phase 3: Wettkampf & Platz",
+        short: "Phase 3: Wettkampf",
+        period: "Jun – Aug (Platzfokus)",
+        badge: "bg-amber-100 text-amber-800 border-amber-200",
+        cardBorder: "border-l-amber-500",
+        headerBg: "bg-amber-50 border-amber-200 text-amber-900"
+      },
+      4: {
+        name: "Phase 4: Konsolidierung & Reset",
+        short: "Phase 4: Reset",
+        period: "Sep – Dez (Übergang / Indoor)",
+        badge: "bg-violet-100 text-violet-800 border-violet-200",
+        cardBorder: "border-l-violet-500",
+        headerBg: "bg-violet-50 border-violet-200 text-violet-900"
+      }
+    };
+
+    // Alle 52 Wochen (W1–W52)
+    const DEFAULT_WEEKS = [
+      // Phase 1
+      { week: "W1", phaseNum: 1, month: "Januar", locType: "Indoor", focus: "Athletik & Griff/Setup-Audit", format: "Mobilisation, Gleichgewicht, Video-Check Setup", sketchType: "audit_gate" },
+      { week: "W2", phaseNum: 1, month: "Januar", locType: "Indoor", date: "16.01.2027", focus: "Griff/Setup-Audit & Gate-Drill", format: "Video-Check Setup, 1,5 m & 3 m Tore, Rhythmus-Zählen", sketchType: "audit_gate" },
+      { week: "W3", phaseNum: 1, month: "Januar", locType: "Indoor", focus: "Putt-Längenkontrolle", format: "Leiter-Putts auf Teppich, 3-Putt-Vermeidung", sketchType: "putt_ladder" },
+      { week: "W4", phaseNum: 1, month: "Januar", locType: "Indoor", date: "30.01.2027", focus: "Längenkontrolle & Whoosh-Speed", format: "„Whoosh“-Speed-Spiele, Hüft-/Schulter-Sequenz, Leiter-Putts", sketchType: "putt_ladder" },
+      { week: "W5", phaseNum: 1, month: "Februar", locType: "Indoor", focus: "Schwungbahn & Rotation", format: "Alignment-Sticks, Oberkörper-Drehung ohne Verkrampfen", sketchType: "corridor" },
+      { week: "W6", phaseNum: 1, month: "Februar", locType: "Indoor", date: "13.02.2027", focus: "Schwungbahn & Pitch im Raum", format: "9-Uhr-zu-3-Uhr-Schwünge, Ball-Kontakt-Gefühl", sketchType: "landing_zone" },
+      { week: "W7", phaseNum: 1, month: "Februar", locType: "Indoor", focus: "Schlägerkopf-Bewusstsein", format: "Fußspray/Impact-Tape, Treffbild-Analyse", sketchType: "audit_gate" },
+      { week: "W8", phaseNum: 1, month: "Februar", locType: "Indoor", date: "27.02.2027", focus: "Treffbild & Regel-Quiz", format: "Fußspray/Impact-Tape, Regel-Quiz, Team-Putt-Parcours", sketchType: "putt_ladder" },
+      { week: "W9", phaseNum: 1, month: "März", locType: "Indoor", focus: "Übergang: Chip-Schlägermatrix", format: "PW/GW/SW auf dieselbe Fahne, Roll-Verhältnis", sketchType: "landing_zone" },
+      { week: "W10", phaseNum: 1, month: "März", locType: "Indoor", date: "13.03.2027", focus: "Chip-Matrix & Kontakt-Linie", format: "PW/GW/SW Roll-Verhältnis, Divot-Linie vor dem Ball", sketchType: "landing_zone" },
+      { week: "W11", phaseNum: 1, month: "März", locType: "Indoor", focus: "Routine & Mentales Reset", format: "Pre-Shot-Routine stoppen, 1-Wort-Fokus", sketchType: "audit_gate" },
+      { week: "W12", phaseNum: 1, month: "März", locType: "Indoor", date: "27.03.2027", focus: "Routine & Indoor-Saison-Check", format: "Routine-Stoppuhr, 3-Stationen-Baseline-Check", sketchType: "audit_gate" },
+      { week: "W13", phaseNum: 1, month: "März", locType: 1 ? "Puffer" : "Puffer", focus: "Saison-Check / Puffer", format: "Kurze 3-Stationen-Challenge (Putt/Chip/Eisen)", sketchType: "putt_ladder" },
+
+      // Phase 2
+      { week: "W14", phaseNum: 2, month: "April", locType: "Outdoor", date: "09.04.2027", focus: "Driver & Hölzer: Korridor", format: "Korridor-Schießen, Fairway-Alternative (Hybrid/H5)", sketchType: "corridor" },
+      { week: "W15", phaseNum: 2, month: "April", locType: "Outdoor", date: "16.04.2027", focus: "Chippen: Landezonen-Steuerung", format: "Hütchen-Zonen statt Fahne, kein Nachschieben", sketchType: "landing_zone" },
+      { week: "W16", phaseNum: 2, month: "April", locType: "Outdoor", date: "23.04.2027", focus: "Grünbunker: Sand-Linie", format: "Linie 3–5 cm vor dem Ball, „Sand aus dem Bunker“", sketchType: "bunker" },
+      { week: "W17", phaseNum: 2, month: "April", locType: "Outdoor", date: "30.04.2027", focus: "Zählspiel-Einstieg: Up-and-Down", format: "Up-and-Down-Runde mit HCP-Differenzierung", sketchType: "up_and_down" },
+      { week: "W18", phaseNum: 2, month: "Mai", locType: "Outdoor", focus: "Entfernungsleitern (50–100 m)", format: "Halb/Dreiviertel/Voll mit demselben Schläger", sketchType: "corridor" },
+      { week: "W19", phaseNum: 2, month: "Mai", locType: "Outdoor", focus: "Hanglagen & Schräglagen", format: "Ball über/unter Füßen, bergauf/bergab", sketchType: "bunker" },
+      { week: "W20", phaseNum: 2, month: "Mai", locType: "Outdoor", focus: "Tee-Höhe & Startrichtung", format: "Niedrig/Normal/Hoch, „Fairway-Survivor“", sketchType: "corridor" },
+      { week: "W21", phaseNum: 2, month: "Mai", locType: "Outdoor", focus: "Etikette, Tempo & Ready Golf", format: "Droppen, straflose Erleichterung, Ready Golf", sketchType: "up_and_down" },
+      { week: "W22", phaseNum: 2, month: "Mai", locType: "Puffer", focus: "Puffer / Pfingst-Turniere", format: "3-Loch-Scramble oder Team-Putt-Duell", sketchType: "up_and_down" },
+
+      // Phase 3
+      { week: "W23", phaseNum: 3, month: "Juni", locType: "Outdoor", focus: "Annäherungen (50–100 m)", format: "Zielkorridore + Fahnen-Strategie (Mitte Grün)", sketchType: "landing_zone" },
+      { week: "W24", phaseNum: 3, month: "Juni", locType: "Outdoor", focus: "Grünbunker & Hang-Putts", format: "Auslage lesen, Tempo-Kontrolle bei Gefälle", sketchType: "bunker" },
+      { week: "W25", phaseNum: 3, month: "Juni", locType: "Outdoor", focus: "Zielsetzung vor EDS/Turnier", format: "1 Prozessziel + 1 Sicherheitsregel pro Runde", sketchType: "up_and_down" },
+      { week: "W26", phaseNum: 3, month: "Juni", locType: "Outdoor", focus: "Druckspiele (Matchplay)", format: "Lochgewinn-Duelle auf 3–6 Löchern", sketchType: "up_and_down" },
+      { week: "W27", phaseNum: 3, month: "Juli", locType: "Outdoor", focus: "Notfallschläge & Punch", format: "Punch-Eisen unter Ästen, Auslage ins Fairway", sketchType: "corridor" },
+      { week: "W28", phaseNum: 3, month: "Juli", locType: "Outdoor", focus: "Hitze-, Trink- & Fokus-Reset", format: "Pausen-Routine, 30-Sekunden-Ärger-Limit", sketchType: "up_and_down" },
+      { week: "W29", phaseNum: 3, month: "Juli", locType: "Outdoor", focus: "Scramble- & Team-Formate", format: "Ferien-Special mit gemischten HCP-Teams", sketchType: "up_and_down" },
+      { week: "W30", phaseNum: 3, month: "Juli", locType: "Puffer", focus: "Sommerferien-Puffer A", format: "Freiwilliges Kurzspiel-Fenster / Selbststudium", sketchType: "landing_zone" },
+      { week: "W31", phaseNum: 3, month: "Juli", locType: "Puffer", focus: "Sommerferien-Puffer B", format: "Offene Range-/Putt-Challenge (freiwillig)", sketchType: "putt_ladder" },
+      { week: "W32", phaseNum: 3, month: "August", locType: "Outdoor", focus: "Schlagbild-Steuerung", format: "Bewusster Start links/rechts, Kurven-Akzeptanz", sketchType: "corridor" },
+      { week: "W33", phaseNum: 3, month: "August", locType: "Outdoor", focus: "Up-and-Down-Statistik führen", format: "Rettungsversuche vs. Erfolge dokumentieren", sketchType: "up_and_down" },
+      { week: "W34", phaseNum: 3, month: "August", locType: "Outdoor", focus: "Mentaler Reset nach Fehlschlag", format: "„Nächster Schlag“-Anker, Routine-Konstanz", sketchType: "audit_gate" },
+      { week: "W35", phaseNum: 3, month: "August", locType: "Outdoor", focus: "Turnier-Nachbereitung", format: "Eigene Top-3-Fehlerquellen aus August-Runden", sketchType: "up_and_down" },
+
+      // Phase 4
+      { week: "W36", phaseNum: 4, month: "September", locType: "Outdoor", focus: "Konstanz unter Turnierdruck", format: "„Bingo-Bango-Bongo“ / Score-Simulationen", sketchType: "landing_zone" },
+      { week: "W37", phaseNum: 4, month: "September", locType: "Outdoor", focus: "Short-Sided-Situationen", format: "Enge Fahnenpositionen, sicheres Ausspielen", sketchType: "bunker" },
+      { week: "W38", phaseNum: 4, month: "September", locType: "Outdoor", focus: "Saison-Statistik-Audit", format: "3-Putt-Quote, Strafschläge vom Tee, GIR", sketchType: "up_and_down" },
+      { week: "W39", phaseNum: 4, month: "September", locType: "Outdoor", focus: "Herbst-Platz-Challenge", format: "Nur ungerade/gerade Eisen auf 3–6 Löchern", sketchType: "corridor" },
+      { week: "W40", phaseNum: 4, month: "Oktober", locType: "Outdoor", focus: "Club-/Jugend-Abschluss-Format", format: "Spaß-Turnier, Team-Staffeln, Regel-Quiz", sketchType: "up_and_down" },
+      { week: "W41", phaseNum: 4, month: "Oktober", locType: "Outdoor", focus: "Video-Vorher-Nachher", format: "Vergleich zu März/Frühjahr, 2 Hauptbaustellen", sketchType: "audit_gate" },
+      { week: "W42", phaseNum: 4, month: "Oktober", locType: "Indoor", focus: "Übergang ins Kurzspiel/Indoor", format: "Wetter-Ersatz: Putt- & Chip-Parcours", sketchType: "putt_ladder" },
+      { week: "W43", phaseNum: 4, month: "Oktober", locType: "Puffer", focus: "Herbstferien-Puffer", format: "Aktive Erholung / freie Runde", sketchType: "up_and_down" },
+      { week: "W44", phaseNum: 4, month: "November", locType: "Indoor", focus: "Aktive Erholung & Reset", format: "Wenig Bälle, Beweglichkeit & Rumpf", sketchType: "audit_gate" },
+      { week: "W45", phaseNum: 4, month: "November", locType: "Indoor", focus: "Speed- & Kraft-Basics", format: "Altersgetrennt (10–12 vs. 13–16)", sketchType: "corridor" },
+      { week: "W46", phaseNum: 4, month: "November", locType: "Indoor", focus: "Winter-Schwerpunkte festlegen", format: "Individueller 2-Punkte-Plan pro Spieler", sketchType: "audit_gate" },
+      { week: "W47", phaseNum: 4, month: "November", locType: "Puffer", focus: "Puffer / Regen-Ersatz", format: "Halle/Fitnessraum: Koordination & Balance", sketchType: "putt_ladder" },
+      { week: "W48", phaseNum: 4, month: "Dezember", locType: "Indoor", focus: "Koordination & Ballgefühl", format: "Trickshots/Zielspiele, weiche Hände", sketchType: "landing_zone" },
+      { week: "W49", phaseNum: 4, month: "Dezember", locType: "Indoor", focus: "Technik-Feinschliff (ohne Score)", format: "Grip, Posture, Tempo im ruhigen Rhythmus", sketchType: "audit_gate" },
+      { week: "W50", phaseNum: 4, month: "Dezember", locType: "Indoor", focus: "Jahresabschluss-Challenge", format: "Team-Putt-Cup, Wichtel-/Fun-Format", sketchType: "putt_ladder" },
+      { week: "W51", phaseNum: 4, month: "Dezember", locType: "Puffer", focus: "Weihnachts-Puffer A", format: "Trainingspause", sketchType: "putt_ladder" },
+      { week: "W52", phaseNum: 4, month: "Dezember", locType: "Puffer", focus: "Weihnachts-Puffer B", format: "Trainingspause / Ausblick auf W1", sketchType: "putt_ladder" }
+    ];
+
+    // 10 vollständig ausgearbeitete Einheiten (★)
+    const DETAILED_SESSIONS = {
+      "W2": {
+        goal: "Stabile Grundposition und saubere Putt-Startlinie aufbauen",
+        material: "Putt-Teppich, Tees/Alignmentsticks, Smartphone & Stativ, Bälle, Hütchen",
+        sheetCategory: "BLOCK A: BASICS & PUTTEN",
+        sheetDesc: "Station 1 (Audit): Video-Check (frontal/seitlich) auf neutralen Griff, Ausrichtung und Körperhaltung. Station 2 (Gate): Putte aus 1,5 m und 3 m durch ein Tee-Tor (1 Schlägerkopfbreite, 30 cm vor dem Ball).",
+        target1: "neutraler Griff & Posture",
+        target2: "5 von 10 Treffer",
+        sketchType: "audit_gate",
+        blocks: [
+          { time: "00–12'", block: "Warm-up & Athletik", content: "Dynamische Mobilisation (Hüfte, Schulter, Handgelenk) + Gleichgewichts-Übungen auf einem Bein.", diff: "Gemeinsam" },
+          { time: "12–38'", block: "Block A: Stationen", content: "Station 1 (Griff & Setup-Audit): Video-Check (frontal/seitlich) auf Griff, Ausrichtung, Körperhaltung. | Station 2 (Gate-Drill): 2 Tees 30 cm vor dem Ball (1,5 m & 3 m).", diff: "HCP 26–35: Größeres Tor. | HCP 15–25: Engeres Tor, 5 in Folge." },
+          { time: "38–62'", block: "Block B: Transfer", content: "Rhythmus-Putt-Parcours: 3 Distanzen (1 m, 2 m, 3 m) mit Zählen (1–2–3) ohne Ergebnisdruck.", diff: "HCP 26–35: Richtung halten. | HCP 15–25: Max. 30 cm hinter das Loch." },
+          { time: "62–82'", block: "Spielform", content: "Startlinien-Duell (2er-Teams): 5x durch das Gate. Durch = 1 Punkt, Tee berührt = 0 Punkte.", diff: "Teams gemischt." },
+          { time: "82–90'", block: "Debrief & Hausaufgabe", content: "Aha-Moment beim Setup teilen. Hausaufgabe: 3x/Woche 5 Min. Griff & Ausrichtung üben.", diff: "Individuell" }
+        ]
+      },
+      "W4": {
+        goal: "Gefühl für Putt-Tempo und lockere Schwung-Sequenz entwickeln",
+        material: "Putt-Teppich, Zielringe/Tapes, Schaumstoffbälle, Alignmentsticks",
+        sheetCategory: "BLOCK A: TEMPO & KOORDINATION",
+        sheetDesc: "Station 1 (Leiter-Putts): 5 Ziele mit Tape in 1 m Abstand markieren; jeder Ball rollt weiter als der vorherige. Station 2 (Whoosh-Speed): Umgedrehten Schläger schwingen – lautester Ton links vom Körper.",
+        target1: "5 Zonen ohne Ausreißer",
+        target2: "Ruhiger 1-2-3 Rhythmus",
+        sketchType: "putt_ladder",
+        blocks: [
+          { time: "00–12'", block: "Warm-up & Athletik", content: "Koordinations-Aufwärmen + „Whoosh“-Speed-Spiel (umgedrehter Schläger, lautester Ton links vom Körper).", diff: "10–12 J.: Balance. | 13–16 J.: Speed-Impuls." },
+          { time: "12–38'", block: "Block A: Stationen", content: "Station 1 (Leiter-Putts): 5 Tape-Zonen à 1 m. | Station 2 (Schatten-Schwung): Hüft-/Schulter-Sequenz vor dem Spiegel.", diff: "HCP 26–35: 3 Zonen. | HCP 15–25: Alle 5 Zonen." },
+          { time: "38–62'", block: "Block B: Transfer", content: "Augen-zu-Putts auf 2 m und 4 m mit sofortiger Selbsteinschätzung (zu kurz/zu lang).", diff: "Gemeinsam" },
+          { time: "62–82'", block: "Spielform", content: "3-Putt-Vermeidungs-Challenge auf 9 fiktiven Löchern (1-Putt = Birdie, 3-Putt = -2 Punkte).", diff: "Zielzone nach HCP." },
+          { time: "82–90'", block: "Debrief & Hausaufgabe", content: "Feedback zum Putt-Tempo. Hausaufgabe: 10 lockere Schatten-Schwünge mit Hüft-Start.", diff: "Individuell" }
+        ]
+      },
+      "W6": {
+        goal: "Saubere Oberkörper-Drehung und Gefühl für halbe Schläge",
+        material: "Alignmentsticks, Schaumstoff-/Indoor-Bälle, Schlagmatte, Netz",
+        sheetCategory: "BLOCK A: SCHWUNGBAHN & PITCH",
+        sheetDesc: "Station 1 (Schwungbahn): Alignmentstick als Zielkorridor am Boden. Station 2 (9-Uhr-zu-3-Uhr-Pitch): Kontrollierte Pendelbewegung mit PW/SW und sauberem Ballkontakt ins Netz.",
+        target1: "Stabiles Finish",
+        target2: "Konstanter Abflug",
+        sketchType: "landing_zone",
+        blocks: [
+          { time: "00–12'", block: "Warm-up & Athletik", content: "Rotations-Mobilisation mit Schläger hinter den Schultern + Ausfallschritte.", diff: "Gemeinsam" },
+          { time: "12–38'", block: "Block A: Stationen", content: "Station 1 (Schwungbahn): Stick als Korridor. | Station 2 (9-zu-3-Pitch): Pendelbewegung mit PW/SW.", diff: "HCP 26–35: Balance. | HCP 15–25: Abflugwinkel konstant." },
+          { time: "38–62'", block: "Block B: Transfer", content: "Wechsel-Rhythmus: Immer 1x Schatten-Schwung (70 %) + 1x Ballkontakt.", diff: "Gemeinsam" },
+          { time: "62–82'", block: "Spielform", content: "Ziel-Korridor Indoor: Durch ein Hütchen-Fenster vor dem Netz schlagen (10 Versuche).", diff: "Breites vs. schmales Fenster." },
+          { time: "82–90'", block: "Debrief & Hausaufgabe", content: "Welcher Teil der Rotation fühlt sich locker an? Hausaufgabe: 2x10 Probeschwünge vor dem Spiegel.", diff: "Individuell" }
+        ]
+      },
+      "W8": {
+        goal: "Treffbild verstehen und Golfregeln spielerisch festigen",
+        material: "Fußspray / Impact-Tape, Schlagmatte, Netz, Regelkarten, Putt-Teppich",
+        sheetCategory: "BLOCK A: TREFFBILD & REGELN",
+        sheetDesc: "Station 1 (Treffbild): Schlagfläche mit Fußspray einsprühen und 5 Treffer prüfen (Spitze, Hacke, Mitte). Station 2 (Regel-Quiz): Kurze Praxisfälle (Droppen, Aus, Wasser).",
+        target1: "3 von 5 mittig",
+        target2: "5 Regelkarten lösen",
+        sketchType: "putt_ladder",
+        blocks: [
+          { time: "00–12'", block: "Warm-up & Athletik", content: "Reaktive Fangspiele (Ball fallen lassen & fangen) + Handgelenks-Koordination.", diff: "Gemeinsam" },
+          { time: "12–38'", block: "Block A: Stationen", content: "Station 1 (Fußspray/Impact-Tape): 5 Bälle analysieren. | Station 2 (Regel-Quiz): Praxis-Situationen.", diff: "HCP 26–35: Mitte spüren. | HCP 15–25: Bewusst variieren." },
+          { time: "38–62'", block: "Block B: Transfer", content: "Team-Putt-Parcours: 4 kreative Indoor-Bahnen mit Hindernissen.", diff: "Teams gemischt." },
+          { time: "62–82'", block: "Spielform", content: "Quiz- & Putt-Kombination: Richtige Regelantwort = 1 Bonus-Putt fürs Team.", diff: "Teams gemischt." },
+          { time: "82–90'", block: "Debrief & Hausaufgabe", content: "Februar-Rückblick. Hausaufgabe: 1 Lieblings-Golfregel für den Saisonstart merken.", diff: "Individuell" }
+        ]
+      },
+      "W10": {
+        goal: "Richtigen Chip-Schläger wählen und Ball-zuerst-Kontakt üben",
+        material: "PW/GW/SW, Eisen 8/9, Tape für Kontakt-Linie, Zielzonen",
+        sheetCategory: "BLOCK A: CHIP-MATRIX & KONTAKT",
+        sheetDesc: "Station 1 (Chip-Matrix): PW, GW und SW auf dasselbe Ziel spielen und Roll-Verhältnis vergleichen. Station 2 (Kontakt-Linie): Schlägerkopf berührt die Matte vor der Tape-Linie.",
+        target1: "Roll-Verhältnis notieren",
+        target2: "Kontakt vor Linie",
+        sketchType: "landing_zone",
+        blocks: [
+          { time: "00–12'", block: "Warm-up & Athletik", content: "Einbein-Balance-Schwünge (5x pro Seite) + dynamische Schulter-Mobilisation.", diff: "Gemeinsam" },
+          { time: "12–38'", block: "Block A: Stationen", content: "Station 1 (Chip-Matrix): PW/GW/SW vergleichen. | Station 2 (Kontakt-Linie): Tape auf Matte, Bodenkontakt davor.", diff: "HCP 26–35: 1 Schläger. | HCP 15–25: 3 Wedges testen." },
+          { time: "38–62'", block: "Block B: Transfer", content: "3er-Sequenz im Wechsel: 1 halbes Eisen → 1 Chip → 1 kurzer Putt.", diff: "Gemeinsam" },
+          { time: "62–82'", block: "Spielform", content: "Ziel-Bingo (Chips): 3 Zielzonen (nah, mittel, weit) je 2x treffen.", diff: "Zonen nach HCP." },
+          { time: "82–90'", block: "Debrief & Hausaufgabe", content: "Sichersten Chip-Schläger festlegen für die ersten Outdoor-Einheiten.", diff: "Individuell" }
+        ]
+      },
+      "W12": {
+        goal: "Feste Pre-Shot-Routine testen und bereit für den Outdoor-Start sein",
+        material: "Stoppuhr/Smartphone, Scorecard, Alignmentsticks, Putt-Teppich, Schlagmatte",
+        sheetCategory: "BLOCK A: ROUTINE & BASELINE",
+        sheetDesc: "Station 1 (Routine-Stoppuhr): Komplette Routine unter 20 Sek. halten. Station 2 (Baseline-Check): 5 Putts (Gate), 5 Chips (Zone), 5 halbe Eisen (Kontakt).",
+        target1: "Routine < 20 Sek.",
+        target2: "Baseline notiert",
+        sketchType: "audit_gate",
+        blocks: [
+          { time: "00–12'", block: "Warm-up & Athletik", content: "Komplettes Turnier-Warm-up (Mobilisation + 10 lockere Schatten-Schwünge).", diff: "Gemeinsam" },
+          { time: "12–38'", block: "Block A: Stationen", content: "Station 1 (Routine-Stoppuhr). | Station 2 (Baseline-Check: Putt, Chip, halbes Eisen).", diff: "HCP 26–35: Ruhige Routine. | HCP 15–25: 1-Wort-Fokus." },
+          { time: "38–62'", block: "Block B: Transfer", content: "Ergebnisse als Startwert für die Outdoor-Saison auf der Scorecard dokumentieren.", diff: "Individuell" },
+          { time: "62–82'", block: "Spielform", content: "Indoor-Saisonabschluss-Cup: 2er-Teams im Punktemodus an allen 3 Stationen.", diff: "Teams gemischt." },
+          { time: "82–90'", block: "Debrief & Ausblick", content: "Rückblick Indoor-Block + Ausblick auf den Outdoor-Start am 09.04.2027.", diff: "Individuell" }
+        ]
+      },
+      "W14": {
+        goal: "Strafschläge vom Tee reduzieren und sichere Korridore finden",
+        material: "Alignmentsticks, Range-Ziele, Tee-Höhen-Markierung, Hybrid/Fairwayholz + Driver",
+        sheetCategory: "BLOCK A: TEE & KORRIDOR",
+        sheetDesc: "Schlage den Ball konstant durch den markierten Fairway-Korridor (25–35 m Breite). Nutze Driver und Hybrid/Fairwayholz im Wechsel mit kompletter Pre-Shot-Routine.",
+        target1: "5–6 von 9 im Spiel",
+        target2: "Keine Strafschläge",
+        sketchType: "corridor",
+        blocks: [
+          { time: "00–12'", block: "Warm-up & Athletik", content: "Dynamische Mobilisation + 5x Speed-Schwünge mit umgedrehtem Schläger.", diff: "10–12 J.: Balance. | 13–16 J.: Speed." },
+          { time: "12–38'", block: "Block A: Stationen", content: "Station 1 (Korridor-Schießen): Driver & Hybrid. | Station 2 (Routine & Startrichtung): Kein Nachschieben!", diff: "HCP 26–35: 35 m Korridor. | HCP 15–25: 25 m Korridor." },
+          { time: "38–62'", block: "Block B: Transfer", content: "9-Loch-Range-Simulation: Gedanklich 9 Abschläge des Heimatplatzes spielen.", diff: "HCP 26–35: 5/9 im Spiel. | HCP 15–25: 6/9 im Fairway." },
+          { time: "62–82'", block: "Spielform", content: "Fairway-Survivor: Bei Fehlschlag gibt es einen Buchstaben (G-O-L-F).", diff: "Breite nach HCP." },
+          { time: "82–90'", block: "Debrief & Hausaufgabe", content: "Verlässlichsten Abschlag-Schläger bestimmen & auf der nächsten Runde testen.", diff: "Individuell" }
+        ]
+      },
+      "W15": {
+        goal: "Ball in der Zielzone landen lassen statt nur auf die Fahne zu starren",
+        material: "Hütchen (für Landezonen), Wedges/Eisen 9, Bälle, Fahnen",
+        sheetCategory: "BLOCK A: CHIPPEN & LANDEZONE",
+        sheetDesc: "Lande den Ball präzise in einer der markierten Hütchen-Zonen (nah / tief), um ihn kontrolliert nah an die Fahne rollen zu lassen.",
+        target1: "Nahe Zone (PW/E9)",
+        target2: "Tiefe Zone (SW/Roll)",
+        sketchType: "landing_zone",
+        blocks: [
+          { time: "00–12'", block: "Warm-up & Athletik", content: "Handgelenks-/Rumpf-Mobilisation + 5 leichte Chips ohne Hinschauen auf die Fahne.", diff: "Gemeinsam" },
+          { time: "12–38'", block: "Block A: Stationen", content: "Station 1 (Nahe Zone 2–3 m vor Loch). | Station 2 (Tiefe Zone mit flacherem Roll-Schlag).", diff: "HCP 26–35: 1 Schläger. | HCP 15–25: PW + SW." },
+          { time: "38–62'", block: "Block B: Transfer", content: "Kein-Nachschieben-Runde: 5 Lagen ums Grün, pro Lage exakt 1 Versuch.", diff: "Ziel nach HCP." },
+          { time: "62–82'", block: "Spielform", content: "21-Punkte-Chip-Battle (2er-Teams): Zone + ≤ 1 m = 3 Pkt., Zone = 1 Pkt.", diff: "Teams gemischt." },
+          { time: "82–90'", block: "Debrief & Hausaufgabe", content: "Vor der nächsten Runde 5 Chips nur auf ein Hütchen (ohne Fahne) üben.", diff: "Individuell" }
+        ]
+      },
+      "W16": {
+        goal: "Sicher beim ersten Versuch aus dem Bunker kommen",
+        material: "Übungsbunker, Rechen, Sandwedge, Hütchen, Bälle",
+        sheetCategory: "BLOCK A: GRÜNBUNKER",
+        sheetDesc: "Zeichne eine Linie 3–5 cm vor dem Ball in den Sand. Ziel: Schläger taucht an der Linie ein und wirft Sand aufs Grün – der Ball ist nur Passagier.",
+        target1: "5x Linie treffen",
+        target2: "1. Versuch aufs Grün",
+        sketchType: "bunker",
+        blocks: [
+          { time: "00–12'", block: "Warm-up & Athletik", content: "Stabilitäts-Check + Schatten-Schwünge in tiefer Bunker-Standposition.", diff: "Gemeinsam" },
+          { time: "12–38'", block: "Block A: Stationen", content: "Station 1 (Sand-Linie ohne Ball). | Station 2 (Ball 3–5 cm vor Linie: „Passagier“).", diff: "HCP 26–35: Grün treffen. | HCP 15–25: Weiten variieren." },
+          { time: "38–62'", block: "Block B: Transfer", content: "Normale Lage & leicht bergauf im Bunker. Danach sauber rechen!", diff: "Gemeinsam" },
+          { time: "62–82'", block: "Spielform", content: "Bunker-Escape-Team: 6 Bälle in Folge aus dem Bunker aufs Grün bringen.", diff: "Abstand nach HCP." },
+          { time: "82–90'", block: "Debrief & Hausaufgabe", content: "Nächster Bunkerschlag auf dem Platz = Ziel „nur sicher raus“.", diff: "Individuell" }
+        ]
+      },
+      "W17": {
+        goal: "Druck beim Zählen spüren und Par/Bogey retten",
+        material: "Kurzspielbereich, Hütchen, Scorecards, Bälle, Stifte",
+        sheetCategory: "BLOCK A: UP AND DOWN",
+        sheetDesc: "Spiele verschiedene Lagen ums Grün (einfach, Rough, bergab) jeweils als 1 Chip/Pitch + zu Ende putten. Zähle ehrlich auf deiner Scorecard mit.",
+        target1: "HCP 26–35: 2 Putts = Par",
+        target2: "HCP 15–25: 1 Putt = Par",
+        sketchType: "up_and_down",
+        blocks: [
+          { time: "00–12'", block: "Warm-up & Athletik", content: "Kurzes Putt- & Chip-Warm-up (je 3 Bälle) + ruhige Atmung.", diff: "Gemeinsam" },
+          { time: "12–38'", block: "Block A: Stationen", content: "Station 1 (Einfache Up-and-Downs). | Station 2 (Rough, bergab, kurze Fahne – immer ausputten!).", diff: "HCP 26–35: 2 Putts = Par. | HCP 15–25: 1 Putt = Par." },
+          { time: "38–62'", block: "Block B: Transfer", content: "9-Loch-Kurzspiel-Zählspiel mit eigener Scorecard.", diff: "Eigene Par-Vorgabe." },
+          { time: "62–82'", block: "Spielform", content: "Stechen ums Grün (Closest to the Pin + entscheidender Putt).", diff: "Teams gemischt." },
+          { time: "82–90'", block: "Debrief & Hausaufgabe", content: "Monatsabschluss April: Auf der nächsten Runde alle Up-and-Downs mitzählen.", diff: "Individuell" }
+        ]
+      }
+    };
+
+    let currentWeeks = [...DEFAULT_WEEKS];
+    let currentModalWeek = "W2";
+    let currentSheetWeek = "W2";
+
+    // SVG-Skizzen-Generator (minimalistisch & druckscharf)
+    function getSketchSvg(type, heightPx = 220) {
+      const style = `width:100%; height:${heightPx}px; display:block;`;
+      if (type === "audit_gate") {
+        return `<svg viewBox="0 0 420 200" style="${style}" xmlns="http://www.w3.org/2000/svg">
+          <rect width="420" height="200" rx="10" fill="#f8fafc"/>
+          <rect x="18" y="34" width="160" height="128" rx="12" fill="#dcfce7" stroke="#166534" stroke-width="2"/>
+          <text x="98" y="23" text-anchor="middle" font-size="11" font-weight="700" fill="#0f172a">Station 1: Video-Audit</text>
+          <rect x="44" y="68" width="60" height="58" rx="4" fill="#86efac" stroke="#15803d"/>
+          <line x1="50" y1="118" x2="100" y2="118" stroke="#db2777" stroke-width="3"/>
+          <circle cx="74" cy="96" r="5" fill="#fff" stroke="#0f172a" stroke-width="1.5"/>
+          <circle cx="62" cy="78" r="8" fill="#1e293b"/>
+          <line x1="114" y1="96" x2="144" y2="96" stroke="#334155" stroke-dasharray="4 3" stroke-width="1.5"/>
+          <rect x="144" y="76" width="22" height="36" rx="4" fill="#1e293b"/>
+          <circle cx="155" cy="90" r="4" fill="#38bdf8"/>
+          <text x="98" y="149" text-anchor="middle" font-size="9.5" fill="#14532d" font-weight="600">frontal / seitlich</text>
+          <path d="M210 135 C200 75, 290 42, 385 70 C410 78, 405 152, 330 162 C265 170, 218 160, 210 135 Z" fill="#dcfce7" stroke="#166534" stroke-width="2"/>
+          <text x="305" y="23" text-anchor="middle" font-size="11" font-weight="700" fill="#0f172a">Station 2: Gate-Drill</text>
+          <circle cx="242" cy="128" r="5" fill="#fff" stroke="#0f172a" stroke-width="1.5"/>
+          <line x1="248" y1="126" x2="365" y2="92" stroke="#0f172a" stroke-dasharray="5 4" stroke-width="1.8"/>
+          <circle cx="368" cy="92" r="4.5" fill="#0f172a"/>
+          <line x1="368" y1="92" x2="368" y2="48" stroke="#0f172a" stroke-width="2"/>
+          <polygon points="368,48 392,56 368,64" fill="#db2777"/>
+          <line x1="280" y1="104" x2="280" y2="114" stroke="#d97706" stroke-width="3"/>
+          <line x1="286" y1="118" x2="286" y2="128" stroke="#d97706" stroke-width="3"/>
+          <text x="284" y="143" text-anchor="middle" font-size="9" font-weight="700" fill="#92400e">Gate (30 cm)</text>
+          <text x="328" y="88" text-anchor="middle" font-size="9" font-weight="700" fill="#0f172a">1,5 m / 3 m</text>
+        </svg>`;
+      }
+      if (type === "corridor") {
+        return `<svg viewBox="0 0 420 200" style="${style}" xmlns="http://www.w3.org/2000/svg">
+          <rect width="420" height="200" rx="10" fill="#f8fafc"/>
+          <text x="210" y="23" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0f172a">Fairway-Korridor (25–35 m)</text>
+          <polygon points="55,130 365,55 385,125 75,172" fill="#dcfce7" stroke="#166534" stroke-width="2"/>
+          <line x1="60" y1="132" x2="362" y2="59" stroke="#ea580c" stroke-width="4" stroke-dasharray="14 6"/>
+          <line x1="78" y1="170" x2="380" y2="122" stroke="#ea580c" stroke-width="4" stroke-dasharray="14 6"/>
+          <circle cx="52" cy="152" r="5" fill="#fff" stroke="#0f172a" stroke-width="1.5"/>
+          <path d="M58 150 Q 210 92 340 94" fill="none" stroke="#0f172a" stroke-width="2" stroke-dasharray="5 4"/>
+          <polygon points="340,94 330,89 332,100" fill="#0f172a"/>
+          <ellipse cx="265" cy="164" rx="34" ry="12" fill="#fef3c7" stroke="#b45309" stroke-width="1.5"/>
+          <text x="215" y="122" text-anchor="middle" font-size="11" font-weight="700" fill="#14532d">Ziel-Korridor</text>
+        </svg>`;
+      }
+      if (type === "landing_zone") {
+        return `<svg viewBox="0 0 420 200" style="${style}" xmlns="http://www.w3.org/2000/svg">
+          <rect width="420" height="200" rx="10" fill="#f8fafc"/>
+          <text x="210" y="23" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0f172a">Landezonen-Steuerung (Chip / Pitch)</text>
+          <path d="M120 130 C115 65, 230 42, 360 66 C400 74, 395 155, 315 166 C220 178, 126 164, 120 130 Z" fill="#dcfce7" stroke="#166534" stroke-width="2"/>
+          <circle cx="52" cy="130" r="5.5" fill="#fff" stroke="#0f172a" stroke-width="1.6"/>
+          <ellipse cx="215" cy="108" rx="28" ry="16" fill="#fed7aa" stroke="#ea580c" stroke-width="2"/>
+          <text x="215" y="111" text-anchor="middle" font-size="9" font-weight="700" fill="#9a3412">Zone 1</text>
+          <ellipse cx="255" cy="140" rx="28" ry="16" fill="#fef08a" stroke="#ca8a04" stroke-width="2"/>
+          <text x="255" y="143" text-anchor="middle" font-size="9" font-weight="700" fill="#854d0e">Zone 2</text>
+          <path d="M58 126 Q 138 35 212 100" fill="none" stroke="#0f172a" stroke-width="2" stroke-dasharray="5 4"/>
+          <path d="M218 104 Q 268 88 320 98" fill="none" stroke="#db2777" stroke-width="2" stroke-dasharray="4 3"/>
+          <circle cx="325" cy="98" r="4.5" fill="#0f172a"/>
+          <line x1="325" y1="98" x2="325" y2="54" stroke="#0f172a" stroke-width="2"/>
+          <polygon points="325,54 352,63 325,72" fill="#db2777"/>
+        </svg>`;
+      }
+      if (type === "bunker") {
+        return `<svg viewBox="0 0 420 200" style="${style}" xmlns="http://www.w3.org/2000/svg">
+          <rect width="420" height="200" rx="10" fill="#f8fafc"/>
+          <text x="210" y="23" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0f172a">Grünbunker: Sand-Eintauchpunkt</text>
+          <ellipse cx="115" cy="130" rx="75" ry="38" fill="#fef3c7" stroke="#b45309" stroke-width="2"/>
+          <line x1="92" y1="106" x2="92" y2="154" stroke="#dc2626" stroke-width="3"/>
+          <text x="92" y="168" text-anchor="middle" font-size="9" font-weight="700" fill="#b91c1c">Linie (3–5 cm)</text>
+          <circle cx="112" cy="130" r="6" fill="#fff" stroke="#0f172a" stroke-width="1.6"/>
+          <path d="M210 120 C210 68, 290 48, 378 72 C402 80, 398 152, 325 162 C258 172, 210 156, 210 120 Z" fill="#dcfce7" stroke="#166534" stroke-width="2"/>
+          <path d="M116 124 Q 210 26 322 96" fill="none" stroke="#0f172a" stroke-width="2" stroke-dasharray="5 4"/>
+          <circle cx="328" cy="100" r="4.5" fill="#0f172a"/>
+          <line x1="328" y1="100" x2="328" y2="56" stroke="#0f172a" stroke-width="2"/>
+          <polygon points="328,56 354,64 328,72" fill="#db2777"/>
+        </svg>`;
+      }
+      if (type === "putt_ladder") {
+        return `<svg viewBox="0 0 420 200" style="${style}" xmlns="http://www.w3.org/2000/svg">
+          <rect width="420" height="200" rx="10" fill="#f8fafc"/>
+          <text x="210" y="23" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0f172a">Putt-Leiter (Längenkontrolle)</text>
+          <rect x="30" y="64" width="360" height="82" rx="18" fill="#dcfce7" stroke="#166534" stroke-width="2"/>
+          <circle cx="62" cy="105" r="6" fill="#fff" stroke="#0f172a" stroke-width="1.6"/>
+          <line x1="125" y1="66" x2="125" y2="144" stroke="#0f172a" stroke-dasharray="4 3" stroke-width="1.5"/>
+          <line x1="190" y1="66" x2="190" y2="144" stroke="#0f172a" stroke-dasharray="4 3" stroke-width="1.5"/>
+          <line x1="255" y1="66" x2="255" y2="144" stroke="#0f172a" stroke-dasharray="4 3" stroke-width="1.5"/>
+          <line x1="320" y1="66" x2="320" y2="144" stroke="#db2777" stroke-dasharray="4 3" stroke-width="2"/>
+          <text x="157" y="108" text-anchor="middle" font-size="10" font-weight="700" fill="#14532d">1 m</text>
+          <text x="222" y="108" text-anchor="middle" font-size="10" font-weight="700" fill="#14532d">2 m</text>
+          <text x="287" y="108" text-anchor="middle" font-size="10" font-weight="700" fill="#14532d">3 m</text>
+          <text x="355" y="108" text-anchor="middle" font-size="10" font-weight="700" fill="#9d176f">4 m</text>
+          <path d="M68 105 L 315 105" stroke="#0f172a" stroke-width="1.6" stroke-dasharray="4 4"/>
+          <text x="210" y="172" text-anchor="middle" font-size="9.5" fill="#475569">Jeder Ball weiter als der vorherige – keine 3-Putts!</text>
+        </svg>`;
+      }
+      return `<svg viewBox="0 0 420 200" style="${style}" xmlns="http://www.w3.org/2000/svg">
+        <rect width="420" height="200" rx="10" fill="#f8fafc"/>
+        <text x="210" y="23" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0f172a">Up &amp; Down Rund ums Grün</text>
+        <path d="M95 128 C90 66, 210 42, 330 72 C370 84, 360 156, 275 166 C185 176, 102 162, 95 128 Z" fill="#dcfce7" stroke="#166534" stroke-width="2"/>
+        <circle cx="230" cy="108" r="5" fill="#0f172a"/>
+        <line x1="230" y1="108" x2="230" y2="58" stroke="#0f172a" stroke-width="2"/>
+        <polygon points="230,58 258,66 230,74" fill="#db2777"/>
+        <circle cx="54" cy="100" r="6" fill="#fff" stroke="#0f172a" stroke-width="1.6"/>
+        <path d="M60 100 Q 140 70 220 104" fill="none" stroke="#0f172a" stroke-dasharray="4 3" stroke-width="1.6"/>
+        <circle cx="155" cy="176" r="6" fill="#fff" stroke="#0f172a" stroke-width="1.6"/>
+        <path d="M158 170 Q 190 135 224 114" fill="none" stroke="#db2777" stroke-dasharray="4 3" stroke-width="1.6"/>
+        <circle cx="378" cy="136" r="6" fill="#fff" stroke="#0f172a" stroke-width="1.6"/>
+        <path d="M372 132 Q 305 100 238 108" fill="none" stroke="#0f172a" stroke-dasharray="4 3" stroke-width="1.6"/>
+        <text x="54" y="122" text-anchor="middle" font-size="9" font-weight="700" fill="#334155">Lage 1</text>
+        <text x="155" y="192" text-anchor="middle" font-size="9" font-weight="700" fill="#334155">Lage 2</text>
+        <text x="378" y="156" text-anchor="middle" font-size="9" font-weight="700" fill="#334155">Lage 3</text>
+      </svg>`;
+    }
+
+    // Liefert Detaildaten (entweder ★ ausgearbeitet oder saubere Vorlage)
+    function getSessionData(w) {
+      if (DETAILED_SESSIONS[w.week]) return DETAILED_SESSIONS[w.week];
+      const isIndoor = w.locType === "Indoor";
+      const isBuffer = w.locType === "Puffer";
+      return {
+        goal: `Schwerpunkt „${w.focus}“ sicher aufbauen und im Spielformat festigen`,
+        material: isIndoor
+          ? "Putt-Teppich, Schlagmatte, Schaumstoffbälle, Alignmentsticks, Hütchen"
+          : isBuffer
+            ? "Scorecards, Regelkarten, Hütchen, Putt- & Kurzspiel-Equipment"
+            : "Alignmentsticks, Zielhütchen, Wedges/Eisen/Driver, Bälle, Scorecards",
+        sheetCategory: isBuffer ? "PUFFER & TEAM-CHALLENGE" : (isIndoor ? "BLOCK A: INDOOR-BASICS" : "BLOCK A: PLATZ & TRANSFER"),
+        sheetDesc: `Trainingsaufgabe zu „${w.focus}“: ${w.format}. Führe die Stationen konzentriert mit sauberer Routine durch und notiere deine Ergebnisse.`,
+        target1: "HCP 26–35: Sicher im Spiel",
+        target2: "HCP 15–25: Zielzone treffen",
+        sketchType: w.sketchType || (isIndoor ? "audit_gate" : "up_and_down"),
+        blocks: [
+          { time: "00–12'", block: "Warm-up & Athletik", content: "Dynamische Mobilisation + Gleichgewicht / lockere Schatten-Schwünge (altersgerecht).", diff: "Gemeinsam" },
+          { time: "12–38'", block: "Block A: Stationen", content: `Station 1 & 2 zum Schwerpunkt „${w.focus}“: ${w.format}.`, diff: "HCP 26–35: Größere Zonen. | HCP 15–25: Engere Ziele." },
+          { time: "38–62'", block: "Block B: Transfer", content: isIndoor ? "Wechselnde Distanzen/Schläger im Rhythmus." : "Transfer in echte Spielsituationen mit Routine.", diff: "Abgestimmt nach HCP." },
+          { time: "62–82'", block: "Spielform", content: `Team- oder Punkte-Challenge rund um „${w.focus}“.`, diff: "Teams gemischt." },
+          { time: "82–90'", block: "Debrief & Hausaufgabe", content: "1 Takeaway pro Spieler + Fokus-Aufgabe für die nächste freie Runde.", diff: "Individuell" }
+        ]
+      };
+    }
+
+    function getFilteredWeeks() {
+      const search = document.getElementById("searchInput").value.trim().toLowerCase();
+      const phaseF = document.getElementById("phaseFilter").value;
+      const locF = document.getElementById("locationFilter").value;
+      const onlyDetailed = document.getElementById("onlyDetailedFilter").checked;
+
+      return currentWeeks.filter(w => {
+        const meta = PHASES[w.phaseNum] || PHASES[1];
+        if (phaseF !== "ALL" && String(w.phaseNum) !== phaseF) return false;
+        if (locF !== "ALL" && w.locType !== locF) return false;
+        if (onlyDetailed && !DETAILED_SESSIONS[w.week]) return false;
+        if (search) {
+          const hay = `${w.week} ${w.month} ${w.focus} ${w.format} ${meta.name} ${w.date || ""}`.toLowerCase();
+          if (!hay.includes(search)) return false;
+        }
+        return true;
+      });
+    }
+
+    function renderAll() {
+      const filtered = getFilteredWeeks();
+      document.getElementById("rowCount").textContent = `${filtered.length} von ${currentWeeks.length} Wochen`;
+      renderTable(filtered);
+      renderKanban(filtered);
+    }
+
+    // 1. Tabellenansicht rendern
+    function renderTable(weeks) {
+      const tbody = document.getElementById("planTableBody");
+      tbody.innerHTML = weeks.map(w => {
+        const meta = PHASES[w.phaseNum] || PHASES[1];
+        const isDetailed = Boolean(DETAILED_SESSIONS[w.week]);
+        const locBadge = w.locType === "Indoor"
+          ? "bg-blue-100 text-blue-800 border-blue-200"
+          : w.locType === "Outdoor"
+            ? "bg-emerald-100 text-emerald-800 border-emerald-200"
+            : "bg-slate-200 text-slate-700 border-slate-300";
+
+        return `
+          <tr onclick="openSessionModal('${w.week}')" class="hover:bg-slate-50 cursor-pointer transition">
+            <td class="py-3 px-4 align-top">
+              <span class="inline-block text-xs font-bold px-2.5 py-1 rounded-lg border ${meta.badge}">${meta.short}</span>
+            </td>
+            <td class="py-3 px-4 align-top text-xs text-slate-600">${w.period || meta.period}</td>
+            <td class="py-3 px-4 align-top font-semibold text-slate-800">${w.month}</td>
+            <td class="py-3 px-4 align-top">
+              <span class="inline-flex items-center gap-1 font-bold text-xs px-2.5 py-1 rounded-md ${isDetailed ? 'bg-teal-100 text-teal-900 border border-teal-200' : 'bg-slate-200 text-slate-800'}">
+                ${w.week}${isDetailed ? ' ★' : ''}
+              </span>
+              ${w.date ? `<div class="text-[11px] font-semibold text-teal-700 mt-1">${w.date}</div>` : ''}
+            </td>
+            <td class="py-3 px-4 align-top font-semibold text-slate-900">${w.focus}</td>
+            <td class="py-3 px-4 align-top text-slate-600 text-xs sm:text-sm">${w.format}</td>
+            <td class="py-3 px-4 align-top">
+              <span class="inline-block text-xs font-semibold px-2 py-0.5 rounded-full border ${locBadge}">${w.locType}</span>
+            </td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    // 2. Jahres-Kanban (12 Monate als Spalten, Wochen als Karten) rendern
+    function renderKanban(weeks) {
+      const board = document.getElementById("kanbanBoard");
+      const phaseF = document.getElementById("phaseFilter").value;
+
+      board.innerHTML = MONTHS.map((month, idx) => {
+        const monthWeeks = weeks.filter(w => w.month === month);
+        const phaseNum = idx < 3 ? 1 : (idx < 5 ? 2 : (idx < 8 ? 3 : 4));
+        if (phaseF !== "ALL" && String(phaseNum) !== phaseF) return "";
+        const meta = PHASES[phaseNum];
+
+        const cardsHtml = monthWeeks.length === 0
+          ? `<div class="text-xs text-slate-400 italic text-center py-6 border border-dashed border-slate-200 rounded-xl">Keine Woche gefiltert</div>`
+          : monthWeeks.map(w => {
+              const isDetailed = Boolean(DETAILED_SESSIONS[w.week]);
+              const locColor = w.locType === "Indoor"
+                ? "bg-blue-100 text-blue-800"
+                : w.locType === "Outdoor"
+                  ? "bg-emerald-100 text-emerald-800"
+                  : "bg-slate-200 text-slate-600";
+              return `
+                <button
+                  onclick="openSessionModal('${w.week}')"
+                  class="w-full text-left bg-white hover:bg-slate-50 border border-slate-200 border-l-4 ${meta.cardBorder} rounded-xl p-3 shadow-sm hover:shadow-md transition group"
+                >
+                  <div class="flex items-center justify-between gap-2 mb-1.5">
+                    <span class="text-xs font-extrabold text-slate-900">
+                      ${w.week} ${isDetailed ? '<span class="text-teal-600">★</span>' : ''}
+                    </span>
+                    <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${locColor}">${w.locType}</span>
+                  </div>
+                  <div class="text-xs font-semibold text-slate-800 leading-snug group-hover:text-teal-700 transition">
+                    ${w.focus}
+                  </div>
+                  ${w.date ? `<div class="text-[11px] font-semibold text-teal-700 mt-1.5">📅 ${w.date}</div>` : ''}
+                  <div class="text-[11px] text-slate-500 mt-1 line-clamp-2">${w.format}</div>
+                </button>
+              `;
+            }).join("");
+
+        return `
+          <div class="w-[260px] shrink-0 bg-slate-200/65 border border-slate-300/80 rounded-2xl p-2.5 flex flex-col gap-2.5">
+            <div class="px-3 py-2 rounded-xl border ${meta.headerBg} flex items-center justify-between">
+              <div>
+                <div class="text-sm font-extrabold">${month}</div>
+                <div class="text-[10px] font-semibold opacity-80">${meta.short}</div>
+              </div>
+              <span class="text-xs font-bold bg-white/70 px-2 py-0.5 rounded-full">${monthWeeks.length}</span>
+            </div>
+            <div class="flex flex-col gap-2.5">
+              ${cardsHtml}
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    // 3. Querformat-Blatt (A4 Landscape) füllen
+    function populateSheetSelect() {
+      const sel = document.getElementById("sheetWeekSelect");
+      sel.innerHTML = currentWeeks.map(w => {
+        const star = DETAILED_SESSIONS[w.week] ? " ★" : "";
+        const dateStr = w.date ? ` (${w.date})` : "";
+        return `<option value="${w.week}">${w.week}${star}${dateStr} – ${w.focus}</option>`;
+      }).join("");
+      sel.value = currentSheetWeek;
+    }
+
+    function renderSheet(weekId) {
+      const w = currentWeeks.find(x => x.week === weekId) || currentWeeks[0];
+      if (!w) return;
+      currentSheetWeek = w.week;
+      const sel = document.getElementById("sheetWeekSelect");
+      if (sel) sel.value = w.week;
+
+      const s = getSessionData(w);
+      document.getElementById("sheetCategory").textContent = s.sheetCategory;
+      document.getElementById("sheetKwBadge").textContent = w.date ? `${w.week} • ${w.date}` : `${w.week} • ${w.month}`;
+      document.getElementById("sheetTitle").textContent = w.focus;
+      document.getElementById("sheetDesc").textContent = s.sheetDesc;
+      document.getElementById("sheetTarget1").textContent = s.target1;
+      document.getElementById("sheetTarget2").textContent = s.target2;
+      document.getElementById("sheetMaterial").textContent = s.material;
+      document.getElementById("sheetSvgContainer").innerHTML = getSketchSvg(s.sketchType, 240);
+      document.getElementById("sheetFooterLeft").textContent = `Golf-Jugendtraining (Alter 10–16 | HCP 15–35) • ${w.week} (${w.locType})`;
+    }
+
+    // Ansicht umschalten
+    function switchView(view) {
+      document.getElementById("viewTable").classList.toggle("hidden", view !== "table");
+      document.getElementById("viewKanban").classList.toggle("hidden", view !== "kanban");
+      document.getElementById("viewSheet").classList.toggle("hidden", view !== "sheet");
+      document.getElementById("filterSection").classList.toggle("hidden", view === "sheet");
+
+      const activeClasses = "bg-white text-slate-900 shadow";
+      const idleClasses = "text-slate-300 hover:text-white";
+
+      [["navTable", "table"], ["navKanban", "kanban"], ["navSheet", "sheet"]].forEach(([id, key]) => {
+        const el = document.getElementById(id);
+        el.className = `px-3 sm:px-4 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all ${view === key ? activeClasses : idleClasses}`;
+      });
+
+      if (view === "sheet") {
+        renderSheet(currentSheetWeek);
+      }
+    }
+
+    // 90-Minuten-Modal öffnen
+    function openSessionModal(weekId) {
+      const w = currentWeeks.find(x => x.week === weekId);
+      if (!w) return;
+      currentModalWeek = w.week;
+      const meta = PHASES[w.phaseNum] || PHASES[1];
+      const s = getSessionData(w);
+
+      document.getElementById("modalPhaseBadge").textContent = meta.name;
+      document.getElementById("modalLocBadge").textContent = w.locType;
+      document.getElementById("modalTitle").textContent = `${w.date ? w.date + ' (' + w.week + ')' : w.week + ' (' + w.month + ')'} | ${w.focus}`;
+      document.getElementById("modalSubtitle").textContent = `Ziel: ${s.goal}`;
+      document.getElementById("modalMaterial").textContent = s.material;
+
+      document.getElementById("sessionTableBody").innerHTML = s.blocks.map(b => `
+        <tr>
+          <td class="py-2.5 px-3 font-bold bg-slate-100 whitespace-nowrap align-top">${b.time}</td>
+          <td class="py-2.5 px-3 font-semibold text-slate-900 align-top">${b.block}</td>
+          <td class="py-2.5 px-3 text-slate-700 align-top">${b.content}</td>
+          <td class="py-2.5 px-3 text-xs text-slate-600 align-top">${b.diff}</td>
+        </tr>
+      `).join("");
+
+      document.getElementById("modalSvgContainer").innerHTML = getSketchSvg(s.sketchType, 220);
+
+      const modal = document.getElementById("sessionModal");
+      modal.classList.remove("hidden");
+      modal.classList.add("flex");
+      document.body.style.overflow = "hidden";
+    }
+
+    function openSheetFromModal() {
+      closeModal("sessionModal");
+      currentSheetWeek = currentModalWeek;
+      switchView("sheet");
+    }
+
+    function closeModal(id) {
+      const modal = document.getElementById(id);
+      modal.classList.add("hidden");
+      modal.classList.remove("flex");
+      document.body.style.overflow = "";
+    }
+
+    function handleBackdropClick(e, id) {
+      if (e.target.id === id) closeModal(id);
+    }
+
+    // n8n / NocoDB API
+    function openApiModal() {
+      document.getElementById("webhookUrlInput").value = localStorage.getItem("golf_n8n_webhook") || "";
+      const modal = document.getElementById("apiModal");
+      modal.classList.remove("hidden");
+      modal.classList.add("flex");
+    }
+
+    async function saveAndFetchWebhook() {
+      const url = document.getElementById("webhookUrlInput").value.trim();
+      if (!url) {
+        showToast("Bitte eine gültige Webhook-URL eingeben.");
+        return;
+      }
+      localStorage.setItem("golf_n8n_webhook", url);
+      closeModal("apiModal");
+      await fetchFromWebhook(url);
+    }
+
+    async function fetchFromWebhook(url) {
+      try {
+        showToast("Lade Daten aus n8n / NocoDB...");
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        const rows = Array.isArray(data) ? data : (data.list || data.data || []);
+        if (!Array.isArray(rows) || rows.length === 0) throw new Error("Leere Antwort");
+
+        currentWeeks = rows.map((r, i) => ({
+          week: r.week || r.Woche || `W${i + 1}`,
+          phaseNum: Number(r.phaseNum || r.PhaseNum || 1),
+          month: r.month || r.Monat || "Januar",
+          locType: r.locType || r.Ort || "Outdoor",
+          date: r.date || r.Datum || "",
+          focus: r.focus || r["Schwerpunkt (90 Min)"] || r.Schwerpunkt || "Trainingseinheit",
+          format: r.format || r["Kurzes Praxis-Format / Station"] || r.Format || "",
+          period: r.period || r["Zeitraum / Ort"] || "",
+          sketchType: r.sketchType || "up_and_down"
+        }));
+
+        document.getElementById("statusDot").className = "w-2 h-2 rounded-full bg-emerald-400";
+        document.getElementById("statusText").textContent = "Live: n8n / NocoDB";
+        populateSheetSelect();
+        renderAll();
+        showToast(`${currentWeeks.length} Wochen live geladen!`);
+      } catch (err) {
+        console.warn("Webhook-Fehler, Fallback aktiv:", err);
+        document.getElementById("statusDot").className = "w-2 h-2 rounded-full bg-amber-400";
+        document.getElementById("statusText").textContent = "Demo-Daten (Fallback)";
+        showToast("Webhook nicht erreichbar – Demo-Daten bleiben aktiv.");
+      }
+    }
+
+    function resetToDemoData() {
+      localStorage.removeItem("golf_n8n_webhook");
+      currentWeeks = [...DEFAULT_WEEKS];
+      document.getElementById("statusDot").className = "w-2 h-2 rounded-full bg-amber-400";
+      document.getElementById("statusText").textContent = "Demo-Daten (lokal)";
+      populateSheetSelect();
+      renderAll();
+      closeModal("apiModal");
+      showToast("Auf lokale Demo-Daten zurückgesetzt.");
+    }
+
+    function showToast(msg) {
+      const t = document.getElementById("toast");
+      t.textContent = msg;
+      t.classList.remove("hidden");
+      setTimeout(() => t.classList.add("hidden"), 3200);
+    }
+
+    // Init
+    window.addEventListener("DOMContentLoaded", () => {
+      populateSheetSelect();
+      renderAll();
+      renderSheet("W2");
+      const savedUrl = localStorage.getItem("golf_n8n_webhook");
+      if (savedUrl) fetchFromWebhook(savedUrl);
+    });
   </script>
 </body>
 </html>
