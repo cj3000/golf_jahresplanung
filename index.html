@@ -41,7 +41,8 @@
         print-color-adjust: exact !important;
       }
 
-      .no-print {
+      .no-print,
+      .skizze-galerie {
         display: none !important;
       }
 
@@ -290,7 +291,7 @@
             </div>
           </div>
 
-          <!-- Rechts: Große SVG-Aufbauskizze -->
+          <!-- Rechts: Große SVG-Aufbauskizze + optionale Bilder -->
           <div class="md:col-span-5">
             <div class="border-2 border-slate-900 rounded-xl bg-slate-50 p-3">
               <div class="text-xs font-extrabold uppercase tracking-wider text-slate-600 text-center mb-2">
@@ -353,10 +354,10 @@
           </table>
         </div>
 
-        <!-- Aufbauskizze Block A -->
+        <!-- Aufbauskizze Block A + Bilder -->
         <div class="bg-slate-50 border border-slate-200 rounded-xl p-4">
           <div class="flex items-center justify-between mb-2">
-            <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-600">Aufbau-Skizze für Block A (Stationen)</h3>
+            <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-600">Aufbau-Skizze & Fotos für Block A</h3>
             <span class="text-xs text-slate-500">Automatisch passend zur Einheit</span>
           </div>
           <div id="modalSvgContainer" class="bg-white border border-slate-200 rounded-xl p-3 max-w-2xl mx-auto"></div>
@@ -390,7 +391,7 @@
           <label for="webhookUrlInput" class="block text-sm font-bold text-slate-800 mb-1.5">n8n Webhook-URL (GET)</label>
           <input id="webhookUrlInput" type="url" placeholder="https://dein-n8n.de/webhook/golf-jahresplanung" class="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-teal-500" />
           <p class="text-xs text-slate-500 mt-2 leading-relaxed">
-            Erwartetes JSON: Array aus Objekten mit Feldern wie <code>week</code>, <code>phaseNum</code>, <code>month</code>, <code>locType</code>, <code>focus</code>, <code>format</code>, <code>date</code>. Schlägt der Abruf fehl, bleiben die eingebauten 52 Demo-Wochen aktiv.
+            Erwartetes JSON: Array aus Objekten mit Feldern wie <code>woche</code>, <code>monat</code>, <code>phase</code>, <code>typ</code>, <code>schwerpunkt</code>, <code>praxis_format</code>, <code>datum</code> und optional <code>skizze_bild_urls</code> / <code>skizze_bild_meta</code>. Schlägt der Abruf fehl, bleiben die eingebauten 52 Demo-Wochen aktiv.
           </p>
         </div>
         <div class="flex flex-wrap justify-end gap-2.5 pt-2">
@@ -464,7 +465,7 @@
       { week: "W10", phaseNum: 1, month: "März", locType: "Indoor", date: "13.03.2027", focus: "Chip-Matrix & Kontakt-Linie", format: "PW/GW/SW Roll-Verhältnis, Divot-Linie vor dem Ball", sketchType: "landing_zone" },
       { week: "W11", phaseNum: 1, month: "März", locType: "Indoor", focus: "Routine & Mentales Reset", format: "Pre-Shot-Routine stoppen, 1-Wort-Fokus", sketchType: "audit_gate" },
       { week: "W12", phaseNum: 1, month: "März", locType: "Indoor", date: "27.03.2027", focus: "Routine & Indoor-Saison-Check", format: "Routine-Stoppuhr, 3-Stationen-Baseline-Check", sketchType: "audit_gate" },
-      { week: "W13", phaseNum: 1, month: "März", locType: 1 ? "Puffer" : "Puffer", focus: "Saison-Check / Puffer", format: "Kurze 3-Stationen-Challenge (Putt/Chip/Eisen)", sketchType: "putt_ladder" },
+      { week: "W13", phaseNum: 1, month: "März", locType: "Puffer", focus: "Saison-Check / Puffer", format: "Kurze 3-Stationen-Challenge (Putt/Chip/Eisen)", sketchType: "putt_ladder" },
 
       // Phase 2
       { week: "W14", phaseNum: 2, month: "April", locType: "Outdoor", date: "09.04.2027", focus: "Driver & Hölzer: Korridor", format: "Korridor-Schießen, Fairway-Alternative (Hybrid/H5)", sketchType: "corridor" },
@@ -792,13 +793,72 @@
       </svg>`;
     }
 
-    // Liefert Detaildaten (entweder ★ ausgearbeitet oder saubere Vorlage)
+    function escapeAttr(val) {
+      return String(val ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/"/g, "&quot;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+    }
+
+    // SVG-Skizze + optionale NocoDB-Bilder darunter anzeigen
+    function renderSkizzeUndBilder(item, fallbackSvgHtml) {
+      const meta = Array.isArray(item?.skizze_bild_meta) ? item.skizze_bild_meta : [];
+      const urls = Array.isArray(item?.skizze_bild_urls) ? item.skizze_bild_urls : [];
+
+      const images = meta.length > 0
+        ? meta
+        : urls.map((url, idx) => ({ url, title: `${item?.week || "Woche"} Bild ${idx + 1}` }));
+
+      const galleryHtml = images.length > 0
+        ? `
+          <div class="skizze-galerie grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
+            ${images.map((img) => {
+              const safeUrl = escapeAttr(img.url);
+              const safeTitle = escapeAttr(img.title || "Foto zur Einheit");
+              return `
+                <figure class="m-0">
+                  <a href="${safeUrl}" target="_blank" rel="noopener">
+                    <img
+                      src="${safeUrl}"
+                      alt="${safeTitle}"
+                      loading="lazy"
+                      onerror="this.closest('figure').style.display='none'"
+                      class="w-full h-auto rounded-lg border border-slate-200 block"
+                    />
+                  </a>
+                  ${img.title ? `<figcaption class="text-xs text-slate-500 mt-1 truncate">${safeTitle}</figcaption>` : ""}
+                </figure>
+              `;
+            }).join("")}
+          </div>
+        `
+        : "";
+
+      return `
+        <div class="skizze-kombi">
+          <div class="skizze-svg">${fallbackSvgHtml}</div>
+          ${galleryHtml}
+        </div>
+      `;
+    }
+
+    // Liefert Detaildaten (entweder ★ ausgearbeitet, aus NocoDB details_json oder saubere Vorlage)
     function getSessionData(w) {
       if (DETAILED_SESSIONS[w.week]) return DETAILED_SESSIONS[w.week];
       const isIndoor = w.locType === "Indoor";
       const isBuffer = w.locType === "Puffer";
+      const customBlocks = Array.isArray(w.details_json) && w.details_json.length > 0
+        ? w.details_json.map(b => ({
+            time: b.zeit || b.time || "",
+            block: b.block || "",
+            content: b.inhalt || b.content || "",
+            diff: b.diff || ""
+          }))
+        : null;
+
       return {
-        goal: `Schwerpunkt „${w.focus}“ sicher aufbauen und im Spielformat festigen`,
+        goal: w.leitgedanke || `Schwerpunkt „${w.focus}“ sicher aufbauen und im Spielformat festigen`,
         material: isIndoor
           ? "Putt-Teppich, Schlagmatte, Schaumstoffbälle, Alignmentsticks, Hütchen"
           : isBuffer
@@ -809,7 +869,7 @@
         target1: "HCP 26–35: Sicher im Spiel",
         target2: "HCP 15–25: Zielzone treffen",
         sketchType: w.sketchType || (isIndoor ? "audit_gate" : "up_and_down"),
-        blocks: [
+        blocks: customBlocks || [
           { time: "00–12'", block: "Warm-up & Athletik", content: "Dynamische Mobilisation + Gleichgewicht / lockere Schatten-Schwünge (altersgerecht).", diff: "Gemeinsam" },
           { time: "12–38'", block: "Block A: Stationen", content: `Station 1 & 2 zum Schwerpunkt „${w.focus}“: ${w.format}.`, diff: "HCP 26–35: Größere Zonen. | HCP 15–25: Engere Ziele." },
           { time: "38–62'", block: "Block B: Transfer", content: isIndoor ? "Wechselnde Distanzen/Schläger im Rhythmus." : "Transfer in echte Spielsituationen mit Routine.", diff: "Abgestimmt nach HCP." },
@@ -963,7 +1023,7 @@
       document.getElementById("sheetTarget1").textContent = s.target1;
       document.getElementById("sheetTarget2").textContent = s.target2;
       document.getElementById("sheetMaterial").textContent = s.material;
-      document.getElementById("sheetSvgContainer").innerHTML = getSketchSvg(s.sketchType, 240);
+      document.getElementById("sheetSvgContainer").innerHTML = renderSkizzeUndBilder(w, getSketchSvg(s.sketchType, 240));
       document.getElementById("sheetFooterLeft").textContent = `Golf-Jugendtraining (Alter 10–16 | HCP 15–35) • ${w.week} (${w.locType})`;
     }
 
@@ -1010,7 +1070,7 @@
         </tr>
       `).join("");
 
-      document.getElementById("modalSvgContainer").innerHTML = getSketchSvg(s.sketchType, 220);
+      document.getElementById("modalSvgContainer").innerHTML = renderSkizzeUndBilder(w, getSketchSvg(s.sketchType, 220));
 
       const modal = document.getElementById("sessionModal");
       modal.classList.remove("hidden");
@@ -1063,17 +1123,27 @@
         const rows = Array.isArray(data) ? data : (data.list || data.data || []);
         if (!Array.isArray(rows) || rows.length === 0) throw new Error("Leere Antwort");
 
-        currentWeeks = rows.map((r, i) => ({
-          week: r.week || r.Woche || `W${i + 1}`,
-          phaseNum: Number(r.phaseNum || r.PhaseNum || 1),
-          month: r.month || r.Monat || "Januar",
-          locType: r.locType || r.Ort || "Outdoor",
-          date: r.date || r.Datum || "",
-          focus: r.focus || r["Schwerpunkt (90 Min)"] || r.Schwerpunkt || "Trainingseinheit",
-          format: r.format || r["Kurzes Praxis-Format / Station"] || r.Format || "",
-          period: r.period || r["Zeitraum / Ort"] || "",
-          sketchType: r.sketchType || "up_and_down"
-        }));
+        currentWeeks = rows.map((r, i) => {
+          const phaseStr = String(r.phase || r.Phase || "");
+          const phaseMatch = phaseStr.match(/[1-4]/);
+          const phaseNum = Number(r.phaseNum || r.PhaseNum || (phaseMatch ? phaseMatch[0] : 1));
+
+          return {
+            week: String(r.woche || r.week || r.Woche || `W${i + 1}`).trim(),
+            phaseNum,
+            month: String(r.monat || r.month || r.Monat || "Januar").trim(),
+            locType: String(r.typ || r.locType || r.Ort || "Outdoor").trim(),
+            date: String(r.datum || r.date || r.Datum || "").trim(),
+            focus: String(r.schwerpunkt || r.focus || r["Schwerpunkt (90 Min)"] || r.Schwerpunkt || "Trainingseinheit").trim(),
+            format: String(r.praxis_format || r.format || r["Kurzes Praxis-Format / Station"] || r.Format || "").trim(),
+            period: String(r.zeitraum_ort || r.period || r["Zeitraum / Ort"] || "").trim(),
+            leitgedanke: String(r.leitgedanke || "").trim(),
+            sketchType: r.sketchType || "up_and_down",
+            details_json: Array.isArray(r.details_json) ? r.details_json : [],
+            skizze_bild_urls: Array.isArray(r.skizze_bild_urls) ? r.skizze_bild_urls : [],
+            skizze_bild_meta: Array.isArray(r.skizze_bild_meta) ? r.skizze_bild_meta : []
+          };
+        });
 
         document.getElementById("statusDot").className = "w-2 h-2 rounded-full bg-emerald-400";
         document.getElementById("statusText").textContent = "Live: n8n / NocoDB";
